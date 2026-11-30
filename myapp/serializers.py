@@ -2161,7 +2161,11 @@ class WelcomeBonusSerializer(serializers.ModelSerializer):
                 "CATEGORY_WISE": WelcomeBonus.APPLICABILITY_CATEGORY,
             }.get(apply_to, apply_to)
         if "product" in data and "products" not in data:
-            data["products"] = [data["product"]]
+            product = data.pop("product")
+            # The dashboard includes ``product: null`` for category-wise
+            # bonuses. Do not turn that into an invalid [None] M2M value.
+            if product not in (None, ""):
+                data["products"] = [product]
         if "discount_type" in data:
             discount_type = str(data["discount_type"]).upper()
             if discount_type in {"FIXED_AMOUNT", "FIXED AMOUNT"}:
