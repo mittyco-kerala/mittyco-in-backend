@@ -1392,6 +1392,60 @@ def _eligible_cart_welcome_bonus(user, product):
     return None
 
 
+def _current_cart_coupon(user, product):
+    coupon = _eligible_cart_coupon(user, product)
+    if coupon:
+        return coupon
+    cart_items = (
+        Cart.objects.filter(user=user, variant__product=product)
+        .exclude(coupon__isnull=True)
+        .select_related("coupon")
+    )
+    for cart_item in cart_items:
+        coupon = get_eligible_coupon(cart_item.coupon_id, product)
+        if coupon:
+            return coupon
+    return None
+
+
+def _current_cart_welcome_bonus(user, product):
+    assignment = _eligible_cart_welcome_bonus(user, product)
+    if assignment:
+        return assignment
+    cart_items = (
+        Cart.objects.filter(user=user, variant__product=product)
+        .exclude(welcome_bonus_assignment__isnull=True)
+        .select_related(
+            "welcome_bonus_assignment__welcome_bonus",
+            "welcome_bonus_assignment__user",
+        )
+        .prefetch_related("welcome_bonus_assignment__welcome_bonus__products")
+    )
+    for cart_item in cart_items:
+        assignment = get_eligible_welcome_bonus_assignment(
+            cart_item.welcome_bonus_assignment_id,
+            user,
+            product,
+        )
+        if assignment:
+            return assignment
+    return None
+
+
+def _promotion_conflict_response(existing_type, requested_type):
+    return Response(
+        {
+            "error_code": "PROMOTION_ALREADY_APPLIED",
+            "message": (
+                "Only one discount code can be applied to a product. "
+                f"The existing {existing_type} remains applied; "
+                f"the {requested_type} was not applied."
+            ),
+        },
+        status=status.HTTP_409_CONFLICT,
+    )
+
+
 def _add_cart_line(user, variant_id, variant_unit_id, quantity, *, require_variant_unit=False):
     """Add one validated SKU through the original Cart model and coupon flow."""
     variant, variant_unit, available_stock = _resolve_cart_variant(
@@ -3644,6 +3698,9 @@ def validate_coupon(request):
                 ),
             )
 
+        if _current_cart_coupon(request.user, product):
+            return _promotion_conflict_response("coupon", "Welcome Bonus")
+
         # A claim is not a redemption. Applying a code merely records the
         # intended product and attaches it to eligible cart rows; it is only
         # consumed after a successful order is created.
@@ -3718,6 +3775,9 @@ def validate_coupon(request):
 
     if not coupon_applies_to_product(coupon, product):
         return Response({'message': 'Coupon is not applicable for this product'}, status=status.HTTP_400_BAD_REQUEST)
+
+    if _current_cart_welcome_bonus(request.user, product):
+        return _promotion_conflict_response("Welcome Bonus", "coupon")
 
     already_applied = (
         CouponUsage.objects.filter(
