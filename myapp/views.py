@@ -2191,24 +2191,22 @@ def get_offers(request):
 @api_view(["GET"])
 def offer_products(request):
 
-    today = timezone.now().date()
-
-    offer = Offer.objects.select_related("product", "variant").filter(
-
-        is_active=True,
-
-        start_date__lte=today,
-
-        end_date__gte=today
-
-    ).first()
+    active_offers = _active_offer_queryset()
+    offer = active_offers.select_related("product", "variant").first()
 
     if not offer:
 
         return Response([])
 
     products = _public_product_queryset(
-        Product.objects.filter(Q(offer=offer) | Q(campaign_offers=offer)).distinct()
+        Product.objects.filter(is_active=True)
+        .filter(
+            Q(offer__in=active_offers)
+            | Q(campaign_offers__in=active_offers)
+            | Q(variants__campaign_offers__in=active_offers)
+        )
+        .distinct()
+        .order_by("id")
     )
 
     serializer = ProductSerializer(
