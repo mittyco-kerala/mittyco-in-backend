@@ -45,6 +45,92 @@ def _content(subject, text_body, html_body):
     return {"subject": subject, "text": text_body, "html": html_body}
 
 
+def _branded_html(*, site_url, eyebrow, headline, body_html):
+    """Wrap customer messages in Mittyco's email-safe brand layout."""
+
+    base_url = str(site_url or "").rstrip("/")
+    safe_site_url = escape(base_url or "#", quote=True)
+    logo_url = escape(f"{base_url}/mittyco-logo.jpeg", quote=True) if base_url else ""
+    logo = (
+        f'<img src="{logo_url}" width="168" alt="Mittyco" '
+        'style="display:block;width:168px;max-width:100%;height:auto;border:0">'
+        if logo_url
+        else '<strong style="font-size:24px;color:#1e654d">Mittyco</strong>'
+    )
+    return f"""<!doctype html>
+    <html lang="en"><body style="margin:0;padding:0;background:#f3f6f2;font-family:Arial,Helvetica,sans-serif;color:#20372e">
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#f3f6f2;padding:28px 12px">
+        <tr><td align="center">
+          <table role="presentation" width="600" cellspacing="0" cellpadding="0" border="0" style="width:100%;max-width:600px;background:#ffffff;border:1px solid #dfe8e1;border-radius:10px;overflow:hidden">
+            <tr><td height="6" style="height:6px;background:#f4c430;font-size:0;line-height:0">&nbsp;</td></tr>
+            <tr><td style="padding:20px 28px;background:#ffffff;border-bottom:1px solid #e6ece7">
+              <a href="{safe_site_url}" style="text-decoration:none">{logo}</a>
+            </td></tr>
+            <tr><td style="padding:28px">
+              <p style="margin:0 0 8px;color:#b47b00;font-size:12px;font-weight:bold;letter-spacing:1px">{escape(str(eyebrow))}</p>
+              <h1 style="margin:0 0 18px;color:#1e654d;font-size:25px;line-height:1.3">{escape(str(headline))}</h1>
+              {body_html}
+            </td></tr>
+            <tr><td style="padding:16px 28px;background:#1e654d;color:#ffffff;font-size:12px;line-height:1.6">
+              Mittyco · Nature's goodness delivered<br>
+              <a href="{safe_site_url}" style="color:#ffe27a;text-decoration:underline">Visit mittycofoods.com</a>
+            </td></tr>
+          </table>
+        </td></tr>
+      </table>
+    </body></html>"""
+
+
+def _email_button(url, label):
+    safe_url = escape(str(url or "#"), quote=True)
+    return (
+        '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:22px 0">'
+        '<tr><td bgcolor="#1e654d" style="border-radius:6px">'
+        f'<a href="{safe_url}" style="display:inline-block;padding:13px 20px;color:#ffffff;font-weight:bold;text-decoration:none">{escape(str(label))}</a>'
+        '</td></tr></table>'
+    )
+
+
+def _item_rows(items):
+    rows = []
+    for item in items or []:
+        quantity = max(int(item.get("quantity") or 1), 1)
+        unit_price = item.get("unit_price")
+        unit_line = (
+            f'<div style="margin-top:3px;color:#63756b;font-size:12px">{escape(_format_money(unit_price))} each</div>'
+            if unit_price is not None
+            else ""
+        )
+        rows.append(
+            '<tr style="border-bottom:1px solid #e8eee9">'
+            f'<td style="padding:12px 8px 12px 0">{escape(str(item.get("name") or "Product"))}{unit_line}</td>'
+            f'<td style="padding:12px 8px;text-align:center;white-space:nowrap">{quantity}</td>'
+            f'<td style="padding:12px 0 12px 8px;text-align:right;white-space:nowrap">{escape(_format_money(item.get("total")))}</td>'
+            '</tr>'
+        )
+    return "".join(rows) or '<tr><td colspan="3" style="padding:12px 0">No items recorded</td></tr>'
+
+
+def _totals_html(*, subtotal, discount, shipping, total):
+    rows = []
+    if subtotal is not None:
+        rows.append(
+            f'<tr><td style="padding:5px 0;color:#63756b">Subtotal</td><td style="padding:5px 0;text-align:right">{escape(_format_money(subtotal))}</td></tr>'
+        )
+    if _money(discount) > 0:
+        rows.append(
+            f'<tr><td style="padding:5px 0;color:#63756b">Discount</td><td style="padding:5px 0;text-align:right;color:#1e654d">−{escape(_format_money(discount))}</td></tr>'
+        )
+    if shipping is not None:
+        rows.append(
+            f'<tr><td style="padding:5px 0;color:#63756b">Shipping</td><td style="padding:5px 0;text-align:right">{escape(_format_money(shipping))}</td></tr>'
+        )
+    rows.append(
+        f'<tr><td style="padding:10px 0;border-top:1px solid #dfe8e1;color:#1e654d;font-size:17px;font-weight:bold">Total</td><td style="padding:10px 0;border-top:1px solid #dfe8e1;text-align:right;color:#1e654d;font-size:17px;font-weight:bold">{escape(_format_money(total))}</td></tr>'
+    )
+    return '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-top:12px">' + "".join(rows) + "</table>"
+
+
 def build_welcome_email(*, first_name, bonuses, site_url):
     """Build the registration email without exposing user-specific codes."""
 
@@ -68,43 +154,47 @@ def build_welcome_email(*, first_name, bonuses, site_url):
         text_lines.extend(["", "We will notify you when a welcome benefit is available."])
     text_lines.extend(["", f"Visit Mittyco: {site_url or 'the Mittyco store'}"])
 
-    safe_name = escape(customer_name)
-    safe_site_url = escape(site_url or "#", quote=True)
     bonus_rows = []
     for bonus in bonus_list:
         end_date = bonus.get("end_date") or ""
         validity = f" · valid until {escape(str(end_date))}" if end_date else ""
         bonus_rows.append(
-            "<li style=\"margin:6px 0\">"
-            f"<strong>{escape(str(bonus.get('name') or 'Welcome bonus'))}</strong>: "
-            f"{escape(str(bonus.get('discount_text') or 'special savings'))}"
-            f"{validity}</li>"
+            '<tr><td style="padding:14px;border:1px solid #e6ece7;border-left:4px solid #f4c430;border-radius:6px">'
+            f'<strong style="color:#1e654d">{escape(str(bonus.get("name") or "Welcome bonus"))}</strong>'
+            f'<div style="margin-top:5px">{escape(str(bonus.get("discount_text") or "special savings"))}{validity}</div>'
+            '</td></tr><tr><td height="8" style="height:8px;font-size:0">&nbsp;</td></tr>'
         )
     bonus_html = (
-        "<h3>Your welcome benefits</h3><ul>" + "".join(bonus_rows) + "</ul>"
+        '<h2 style="margin:22px 0 10px;color:#1e654d;font-size:18px">Your welcome benefits</h2><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">' + "".join(bonus_rows) + "</table>"
         if bonus_rows
-        else "<p>We will notify you when a welcome benefit is available.</p>"
+        else '<p style="margin:0 0 18px">We will notify you when a welcome benefit is available.</p>'
     )
-    html_body = f"""
-    <div style=\"font-family:Arial,sans-serif;line-height:1.5;color:#1f2937;max-width:640px\">
-      <h2>Welcome to Mittyco</h2>
-      <p>Hi {safe_name},</p>
-      <p>Your account has been created successfully.</p>
-      {bonus_html}
-      <p><a href=\"{safe_site_url}\" style=\"display:inline-block;background:#1e654d;color:#fff;padding:12px 18px;border-radius:6px;text-decoration:none\">Visit Mittyco</a></p>
-    </div>
-    """
+    body_html = (
+        f'<p style="margin:0 0 10px">Hi {escape(customer_name)},</p>'
+        '<p style="margin:0 0 14px;line-height:1.6">Your Mittyco account is ready. Here are the welcome benefits available to you:</p>'
+        + bonus_html
+        + _email_button(site_url, "Shop Mittyco")
+    )
+    html_body = _branded_html(
+        site_url=site_url,
+        eyebrow="WELCOME TO MITTYCO",
+        headline=f"Welcome, {customer_name}!",
+        body_html=body_html,
+    )
     return _content("Welcome to Mittyco", "\n".join(text_lines), html_body)
 
 
-def build_pending_payment_email(*, customer_name, provider, reference, amount, items, site_url):
+def build_pending_payment_email(
+    *, customer_name, provider, reference, amount, items, site_url,
+    subtotal=None, discount=None, shipping=None, payment_was_attempted=False,
+):
     """Build the payment-started email for a checkout that is not paid yet."""
 
     item_list = list(items or [])
     text_lines = [
         f"Hi {customer_name or 'there'},",
         "",
-        "Your Mittyco order has been created and payment is pending.",
+        "Your Mittyco checkout is not complete yet.",
         f"Payment provider: {provider}",
         f"Payment reference: {reference}",
         f"Amount: {_format_money(amount)}",
@@ -112,43 +202,57 @@ def build_pending_payment_email(*, customer_name, provider, reference, amount, i
         "Items:",
     ]
     text_lines.extend(
-        f"- {item.get('name') or 'Product'} x {item.get('quantity', 1)} = {_format_money(item.get('total'))}"
+        f"- {item.get('name') or 'Product'}: {_format_money(item.get('unit_price', item.get('total')))} x {item.get('quantity', 1)} = {_format_money(item.get('total'))}"
         for item in item_list
     )
+    if subtotal is not None:
+        text_lines.append(f"Subtotal: {_format_money(subtotal)}")
+    if _money(discount) > 0:
+        text_lines.append(f"Discount: -{_format_money(discount)}")
+    if shipping is not None:
+        text_lines.append(f"Shipping: {_format_money(shipping)}")
+    text_lines.append(f"Total: {_format_money(amount)}")
     text_lines.extend(
         [
             "",
-            "This is not a paid invoice. We will send the invoice after payment is verified.",
-            f"Visit Mittyco: {site_url or 'the Mittyco store'}",
+            "This is not an order confirmation or paid invoice. We will send your receipt after payment is verified.",
+            f"Continue checkout: {site_url.rstrip('/') + '/checkout' if site_url else 'the Mittyco checkout'}",
         ]
     )
 
-    safe_name = escape(str(customer_name or "there"))
-    safe_provider = escape(str(provider or "Online payment"))
-    safe_reference = escape(str(reference or ""))
-    item_rows = "".join(
-        "<tr>"
-        f"<td style=\"padding:8px 0\">{escape(str(item.get('name') or 'Product'))}</td>"
-        f"<td style=\"padding:8px 0;text-align:center\">{int(item.get('quantity') or 1)}</td>"
-        f"<td style=\"padding:8px 0;text-align:right\">{escape(_format_money(item.get('total')))}</td>"
-        "</tr>"
-        for item in item_list
+    headline = "Complete your order" if payment_was_attempted else "Your checkout is waiting"
+    payment_note = (
+        "Your payment was not completed. Review your cart and try checkout again when you are ready."
+        if payment_was_attempted
+        else "Your checkout has started, but payment has not been completed yet."
     )
-    html_body = f"""
-    <div style=\"font-family:Arial,sans-serif;line-height:1.5;color:#1f2937;max-width:640px\">
-      <h2>Mittyco payment pending</h2>
-      <p>Hi {safe_name},</p>
-      <p>Your order has been created, but payment is still pending.</p>
-      <p><strong>Provider:</strong> {safe_provider}<br><strong>Reference:</strong> {safe_reference}<br><strong>Amount:</strong> {escape(_format_money(amount))}</p>
-      <table style=\"width:100%;border-collapse:collapse\"><thead><tr style=\"border-bottom:1px solid #d1d5db\"><th style=\"text-align:left;padding:8px 0\">Item</th><th style=\"text-align:center;padding:8px 0\">Qty</th><th style=\"text-align:right;padding:8px 0\">Amount</th></tr></thead><tbody>{item_rows or '<tr><td colspan=\"3\">No items recorded</td></tr>'}</tbody></table>
-      <p>This is not a paid invoice. We will send the invoice after payment is verified.</p>
-      <p><a href=\"{escape(site_url or '#', quote=True)}\">Visit Mittyco</a></p>
-    </div>
-    """
-    return _content("Mittyco payment pending", "\n".join(text_lines), html_body)
+    safe_reference = escape(str(reference or ""))
+    body_html = (
+        f'<p style="margin:0 0 10px">Hi {escape(str(customer_name or "there"))},</p>'
+        f'<p style="margin:0 0 16px;line-height:1.6">{payment_note}</p>'
+        f'<p style="margin:0 0 16px;color:#63756b;font-size:13px">Payment provider: {escape(str(provider or "Online payment"))}'
+        + (f'<br>Reference: {safe_reference}' if safe_reference else "")
+        + '</p><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse">'
+        '<thead><tr style="border-bottom:2px solid #1e654d;color:#1e654d"><th style="text-align:left;padding:9px 8px 9px 0">Product</th><th style="text-align:center;padding:9px 8px">Qty</th><th style="text-align:right;padding:9px 0 9px 8px">Amount</th></tr></thead>'
+        f'<tbody>{_item_rows(item_list)}</tbody></table>'
+        + _totals_html(subtotal=subtotal, discount=discount, shipping=shipping, total=amount)
+        + '<p style="margin:18px 0 0;padding:12px;background:#fff8df;border-left:4px solid #f4c430;color:#5d5130;font-size:13px;line-height:1.5">This is not an order confirmation or paid invoice. We will send your receipt after payment is verified.</p>'
+        + _email_button(f"{str(site_url or '').rstrip('/')}/checkout", "Return to checkout")
+    )
+    html_body = _branded_html(
+        site_url=site_url,
+        eyebrow="CHECKOUT UPDATE",
+        headline=headline,
+        body_html=body_html,
+    )
+    subject = "Complete your Mittyco order" if payment_was_attempted else "Your Mittyco checkout is waiting"
+    return _content(subject, "\n".join(text_lines), html_body)
 
 
-def build_invoice_email(*, customer_name, order_number, invoice_number, issued_at, payment_method, total, items, site_url):
+def build_invoice_email(
+    *, customer_name, order_number, invoice_number, issued_at, payment_method,
+    total, items, site_url, subtotal=None, discount=None, shipping=None,
+):
     """Build the paid-order invoice email."""
 
     item_list = list(items or [])
@@ -165,33 +269,37 @@ def build_invoice_email(*, customer_name, order_number, invoice_number, issued_a
         "Items:",
     ]
     text_lines.extend(
-        f"- {item.get('name') or 'Product'} x {item.get('quantity', 1)} = {_format_money(item.get('total'))}"
+        f"- {item.get('name') or 'Product'}: {_format_money(item.get('unit_price', item.get('total')))} x {item.get('quantity', 1)} = {_format_money(item.get('total'))}"
         for item in item_list
     )
-    text_lines.extend(["", f"Total: {_format_money(total)}", f"Visit Mittyco: {site_url or 'the Mittyco store'}"])
+    if subtotal is not None:
+        text_lines.append(f"Subtotal: {_format_money(subtotal)}")
+    if _money(discount) > 0:
+        text_lines.append(f"Discount: -{_format_money(discount)}")
+    if shipping is not None:
+        text_lines.append(f"Shipping: {_format_money(shipping)}")
+    text_lines.extend([f"Total paid: {_format_money(total)}", f"Visit Mittyco: {site_url or 'the Mittyco store'}"])
 
     safe_name = escape(str(customer_name or "there"))
     safe_order = escape(str(order_number))
     safe_invoice = escape(str(invoice_number))
-    item_rows = "".join(
-        "<tr>"
-        f"<td style=\"padding:8px 0\">{escape(str(item.get('name') or 'Product'))}</td>"
-        f"<td style=\"padding:8px 0;text-align:center\">{int(item.get('quantity') or 1)}</td>"
-        f"<td style=\"padding:8px 0;text-align:right\">{escape(_format_money(item.get('total')))}</td>"
-        "</tr>"
-        for item in item_list
+    payment_label = escape(str(payment_method or "Online payment"))
+    body_html = (
+        f'<p style="margin:0 0 12px">Hi {safe_name},</p>'
+        '<p style="margin:0 0 18px;line-height:1.6">Your payment was successful. This email is your itemized receipt and confirms your order.</p>'
+        f'<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-bottom:18px;background:#f3f6f2;border-radius:6px"><tr><td style="padding:12px"><strong>Order:</strong> {safe_order}<br><strong>Invoice:</strong> {safe_invoice}<br><strong>Issued:</strong> {escape(str(issued_at))}<br><strong>Payment:</strong> {payment_label}<br><strong>Status:</strong> Paid</td></tr></table>'
+        '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse">'
+        '<thead><tr style="border-bottom:2px solid #1e654d;color:#1e654d"><th style="text-align:left;padding:9px 8px 9px 0">Product</th><th style="text-align:center;padding:9px 8px">Qty</th><th style="text-align:right;padding:9px 0 9px 8px">Amount</th></tr></thead>'
+        f'<tbody>{_item_rows(item_list)}</tbody></table>'
+        + _totals_html(subtotal=subtotal, discount=discount, shipping=shipping, total=total)
+        + _email_button(site_url, "Visit Mittyco")
     )
-    html_body = f"""
-    <div style=\"font-family:Arial,sans-serif;line-height:1.5;color:#1f2937;max-width:640px\">
-      <h2>Mittyco invoice</h2>
-      <p>Hi {safe_name},</p>
-      <p>Your payment was successful and your order is confirmed.</p>
-      <p><strong>Order:</strong> {safe_order}<br><strong>Invoice:</strong> {safe_invoice}<br><strong>Payment status:</strong> Paid</p>
-      <table style=\"width:100%;border-collapse:collapse\"><thead><tr style=\"border-bottom:1px solid #d1d5db\"><th style=\"text-align:left;padding:8px 0\">Item</th><th style=\"text-align:center;padding:8px 0\">Qty</th><th style=\"text-align:right;padding:8px 0\">Amount</th></tr></thead><tbody>{item_rows or '<tr><td colspan=\"3\">No items recorded</td></tr>'}</tbody></table>
-      <p><strong>Total:</strong> {escape(_format_money(total))}<br><strong>Payment method:</strong> {escape(str(payment_method or 'Online payment'))}</p>
-      <p><a href=\"{escape(site_url or '#', quote=True)}\">Visit Mittyco</a></p>
-    </div>
-    """
+    html_body = _branded_html(
+        site_url=site_url,
+        eyebrow="PAYMENT RECEIPT",
+        headline="Thank you for your order",
+        body_html=body_html,
+    )
     return _content(f"Invoice {invoice_number} from Mittyco", "\n".join(text_lines), html_body)
 
 
@@ -280,13 +388,14 @@ def _snapshot_items(snapshot):
             {
                 "name": variant.product.name if variant and variant.product_id else "Product",
                 "quantity": quantity,
+                "unit_price": price,
                 "total": price * quantity,
             }
         )
     return items
 
 
-def send_pending_payment_email(checkout, *, provider):
+def send_pending_payment_email(checkout, *, provider, payment_was_attempted=False):
     user = getattr(checkout, "user", None)
     if not user or not user.email:
         return False
@@ -300,8 +409,22 @@ def send_pending_payment_email(checkout, *, provider):
         amount=checkout.amount,
         items=_snapshot_items(checkout.snapshot),
         site_url=_site_url(),
+        subtotal=(checkout.snapshot or {}).get("original_subtotal"),
+        discount=(checkout.snapshot or {}).get("discount_total"),
+        shipping=(checkout.snapshot or {}).get("shipping_charge"),
+        payment_was_attempted=payment_was_attempted,
     )
     return _send_content(content, user.email)
+
+
+def send_checkout_incomplete_email(checkout):
+    """Send the customer a retry link after a Razorpay attempt is abandoned or fails."""
+
+    return send_pending_payment_email(
+        checkout,
+        provider="Razorpay",
+        payment_was_attempted=True,
+    )
 
 
 def send_paid_invoice_email(order_id):
@@ -335,6 +458,7 @@ def send_paid_invoice_email(order_id):
         {
             "name": item.product.name if item.product_id else "Product",
             "quantity": item.quantity,
+            "unit_price": item.price,
             "total": item.total_price,
         }
         for item in order.items.all()
@@ -349,5 +473,8 @@ def send_paid_invoice_email(order_id):
         total=order.total_amount,
         items=items,
         site_url=_site_url(),
+        subtotal=order.subtotal,
+        discount=order.discount_amount,
+        shipping=order.shipping_charge,
     )
     return _send_content(content, order.user.email, reply_to=None)

@@ -7,6 +7,7 @@ from .cashfree_views import (
 )
 from .razorpay_views import (
     create_razorpay_order,
+    report_razorpay_checkout_incomplete,
     razorpay_webhook,
     razorpay_payment_success,
     verify_razorpay_payment,
@@ -22,6 +23,11 @@ urlpatterns = [
         "verify-razorpay-payment/",
         verify_razorpay_payment,
         name="verify_razorpay_payment",
+    ),
+    path(
+        "report-razorpay-checkout-incomplete/",
+        report_razorpay_checkout_incomplete,
+        name="report_razorpay_checkout_incomplete",
     ),
     path(
         "razorpay-success/",

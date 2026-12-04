@@ -12,6 +12,7 @@ from rest_framework.decorators import api_view, permission_classes, throttle_cla
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from django.views.decorators.csrf import csrf_exempt
+from django.utils import timezone
 
 from .cashfree_views import (
     CheckoutFulfillmentError,
@@ -24,7 +25,7 @@ from .models import RazorpayCheckout
 from .razorpay_services import RazorpayAPIError, RazorpayService
 from myapp.models import Address
 from myapp.utils import PaymentRateThrottle
-from myapp.customer_emails import send_pending_payment_email
+from myapp.customer_emails import send_checkout_incomplete_email
 
 
 logger = logging.getLogger(__name__)
@@ -59,6 +60,22 @@ def _checkout_response(checkout):
             "description": "Mittyco online order",
         }
     )
+
+
+def _record_checkout_incomplete(checkout):
+    """Transition once and email a retry link; never notify for a paid order."""
+
+    updated = RazorpayCheckout.objects.filter(
+        pk=checkout.pk,
+        order__isnull=True,
+        status__in=("Created", "Active"),
+    ).update(status="Failed", updated_at=timezone.now())
+    if not updated:
+        return False
+
+    checkout.refresh_from_db()
+    send_checkout_incomplete_email(checkout)
+    return True
 
 
 @api_view(["POST"])
@@ -135,9 +152,6 @@ def create_razorpay_order(request):
         snapshot=snapshot,
         status="Active",
     )
-    # This is a checkout-started notification, not proof of payment. The
-    # invoice email is sent later from the paid-order fulfilment hook.
-    send_pending_payment_email(checkout, provider="Razorpay")
     response = _checkout_response(checkout)
     response.data.update(
         {
@@ -150,6 +164,33 @@ def create_razorpay_order(request):
         }
     )
     return response
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+@throttle_classes([PaymentRateThrottle])
+def report_razorpay_checkout_incomplete(request):
+    """Send one checkout reminder when the authenticated customer cancels/fails."""
+
+    razorpay_order_id = str(request.data.get("razorpay_order_id") or "").strip()
+    if not razorpay_order_id:
+        return Response(
+            {"message": "Payment order ID is required."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    checkout = RazorpayCheckout.objects.filter(
+        razorpay_order_id=razorpay_order_id,
+        user=request.user,
+    ).first()
+    if not checkout:
+        return Response({"message": "Payment order not found."}, status=status.HTTP_404_NOT_FOUND)
+
+    if checkout.order_id or checkout.status in {"Paid", "Fulfilled"}:
+        return Response({"status": "already_paid"})
+
+    recorded = _record_checkout_incomplete(checkout)
+    return Response({"status": "recorded" if recorded else "already_recorded"})
 
 
 def _signature_is_valid(order_id, payment_id, signature):
@@ -360,9 +401,7 @@ def razorpay_webhook(request):
         return Response({"status": "ignored"})
 
     if event_name == "payment.failed":
-        if not checkout.order_id and checkout.status not in {"Paid", "Fulfilled"}:
-            checkout.status = "Failed"
-            checkout.save(update_fields=("status", "updated_at"))
+        _record_checkout_incomplete(checkout)
         return Response({"status": "ok"})
 
     if not _razorpay_webhook_payment_is_valid(checkout, event_name, payment, order):
