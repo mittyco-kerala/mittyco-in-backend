@@ -1,3 +1,4 @@
+import re
 from decimal import Decimal
 
 from rest_framework import serializers
@@ -763,11 +764,30 @@ class ProfileSerializer(serializers.ModelSerializer):
 
 
 class AddressSerializer(serializers.ModelSerializer):
+    phone = serializers.CharField(required=True, allow_blank=False, allow_null=False, max_length=15)
+    postal_code = serializers.CharField(required=True, allow_blank=False, allow_null=False, max_length=20)
 
     class Meta:
         model = Address
         fields = "__all__"
         read_only_fields = ["id", "user", "created_at"]
+
+    def validate(self, attrs):
+        phone = str(attrs.get("phone", getattr(self.instance, "phone", "")) or "").strip()
+        postal_code = str(attrs.get("postal_code", getattr(self.instance, "postal_code", "")) or "").strip()
+        country = str(attrs.get("country", getattr(self.instance, "country", "India")) or "India").strip().lower()
+        errors = {}
+
+        phone_digits = re.sub(r"\D", "", phone)
+        if not 8 <= len(phone_digits) <= 15:
+            errors["phone"] = "Enter a valid phone number."
+        if country in {"india", "in"} and not re.fullmatch(r"\d{6}", postal_code):
+            errors["postal_code"] = "Enter a valid 6-digit PIN code."
+        if errors:
+            raise serializers.ValidationError(errors)
+        attrs["phone"] = phone
+        attrs["postal_code"] = postal_code
+        return attrs
 
     def create(self, validated_data):
 
