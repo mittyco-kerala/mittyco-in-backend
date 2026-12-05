@@ -914,6 +914,7 @@ class PackagingSlipOrderSerializer(serializers.ModelSerializer):
             "customer_name",
             "customer_email",
             "fulfillment_provider",
+            "payment_status",
             "india_post_booking_status",
             "india_post_barcode",
             "address_name",
