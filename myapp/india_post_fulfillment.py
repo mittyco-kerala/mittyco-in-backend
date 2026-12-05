@@ -39,8 +39,20 @@ class IndiaPostDirectAPI:
     """Small API boundary for the India Post production integration."""
 
     @classmethod
-    def _request_json(cls, path, *, method="GET", payload=None, query=None):
-        url = f"{IndiaPostTariffClient._base_url()}/{path.lstrip('/')}"
+    def _request_json(
+        cls,
+        path,
+        *,
+        method="GET",
+        payload=None,
+        query=None,
+        api_versioned=True,
+    ):
+        base_url = IndiaPostTariffClient._base_url()
+        if not api_versioned:
+            # CEPT's Bulk Booking API is documented outside the /v1 path.
+            base_url = base_url.removesuffix("/v1")
+        url = f"{base_url}/{path.lstrip('/')}"
         token = IndiaPostTariffClient._access_token()
         for attempt in range(2):
             try:
@@ -130,6 +142,7 @@ class IndiaPostDirectAPI:
             f"/process-articles/{customer_id}",
             method="POST",
             payload={"articles": [article]},
+            api_versioned=False,
         )
 
     @classmethod

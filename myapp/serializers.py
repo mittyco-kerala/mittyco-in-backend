@@ -897,6 +897,8 @@ class PackagingSlipOrderSerializer(serializers.ModelSerializer):
     order_number = serializers.SerializerMethodField()
     customer_name = serializers.CharField(source="user.first_name", read_only=True)
     customer_email = serializers.EmailField(source="user.email", read_only=True)
+    india_post_barcode = serializers.CharField(read_only=True)
+    india_post_booking_status = serializers.CharField(read_only=True)
     address_name = serializers.CharField(source="address.full_name", read_only=True)
     address_phone = serializers.CharField(source="address.phone", read_only=True)
     address_line = serializers.CharField(source="address.address_line", read_only=True)
@@ -911,6 +913,9 @@ class PackagingSlipOrderSerializer(serializers.ModelSerializer):
             "order_number",
             "customer_name",
             "customer_email",
+            "fulfillment_provider",
+            "india_post_booking_status",
+            "india_post_barcode",
             "address_name",
             "address_phone",
             "address_line",
