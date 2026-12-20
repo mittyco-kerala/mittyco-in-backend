@@ -1884,6 +1884,8 @@ class MyOrderSerializer(
 
     invoice = InvoiceSerializer(read_only=True, allow_null=True)
 
+    shipment = serializers.SerializerMethodField()
+
     class Meta:
 
         model = Order
@@ -1906,6 +1908,8 @@ class MyOrderSerializer(
 
             "invoice",
 
+            "shipment",
+
         ]
 
     def get_total_items(
@@ -1914,6 +1918,46 @@ class MyOrderSerializer(
     ):
 
         return obj.items.count()
+
+    def get_shipment(self, obj):
+        if obj.status == "Cancelled":
+            return None
+
+        if obj.fulfillment_provider == "india_post":
+            booked = obj.india_post_booking_status == "Booked"
+            events = obj.india_post_tracking_events if isinstance(obj.india_post_tracking_events, list) else []
+            latest = events[0] if booked and events and isinstance(events[0], dict) else None
+            tracking_status = str(obj.india_post_tracking_status or "").strip()
+            if tracking_status.casefold() in ("", "not available", "pending", "error"):
+                tracking_status = None
+            return {
+                "provider": "India Post",
+                "booking_confirmed": booked,
+                "tracking_number": obj.india_post_barcode if booked else None,
+                "tracking_status": tracking_status if booked else None,
+                "tracking_updated_at": obj.india_post_tracking_last_synced_at if booked else None,
+                "latest_event": {
+                    "event": str(latest.get("event") or "")[:120],
+                    "office": str(latest.get("office") or "")[:100],
+                    "date": str(latest.get("date") or "")[:40],
+                    "time": str(latest.get("time") or "")[:20],
+                } if latest else None,
+                "tracking_url": None,
+            }
+
+        tracking_url = str(obj.prodinent_tracking_link or "").strip()
+        if not tracking_url.startswith("https://"):
+            tracking_url = None
+        provider_status = str(obj.prodinent_status or "").strip()
+        return {
+            "provider": "Delivery partner",
+            "booking_confirmed": bool(obj.prodinent_order_id),
+            "tracking_number": obj.prodinent_article_id or None,
+            "tracking_status": provider_status if provider_status.casefold() not in ("", "error", "pending") else None,
+            "tracking_updated_at": obj.prodinent_synced_at,
+            "latest_event": None,
+            "tracking_url": tracking_url,
+        }
     
 
 class HeroBannerSerializer( serializers.ModelSerializer):

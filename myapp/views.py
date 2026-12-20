@@ -2607,6 +2607,8 @@ def my_orders(request):
         user=request.user
     ).select_related(
         "invoice",
+    ).prefetch_related(
+        "items",
     ).order_by(
         "-created_at"
     )
