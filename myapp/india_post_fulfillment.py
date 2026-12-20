@@ -78,18 +78,24 @@ class IndiaPostDirectAPI:
                 token = IndiaPostTariffClient._access_token()
                 continue
             if not response.ok:
-                operation = "booking" if path.startswith("/process-articles/") else "request"
+                operation = (
+                    "booking" if path.startswith("/process-articles/")
+                    else "tracking" if path == "/tracking/bulk"
+                    else "request"
+                )
                 logger.warning(
                     "India Post %s API returned HTTP %s",
                     operation,
                     response.status_code,
                 )
-                message = (
-                    "India Post denied booking API access (HTTP 403). Ask CEPT to verify "
-                    "booking API activation for this customer ID and the server IP whitelist."
-                    if response.status_code == 403 and operation == "booking"
-                    else f"India Post rejected the request (HTTP {response.status_code})."
-                )
+                if response.status_code == 403 and operation in {"booking", "tracking"}:
+                    message = (
+                        f"India Post denied {operation} API access (HTTP 403). Ask CEPT to "
+                        f"verify {operation} API activation for this customer ID and the "
+                        "server IP whitelist."
+                    )
+                else:
+                    message = f"India Post rejected the request (HTTP {response.status_code})."
                 raise IndiaPostFulfillmentError(
                     message,
                     status_code=response.status_code,
@@ -690,6 +696,11 @@ def refresh_local_order_india_post_tracking(order_id):
     order = Order.objects.get(pk=order_id)
     if order.fulfillment_provider != "india_post" or not order.india_post_barcode:
         raise IndiaPostFulfillmentError("This order has no India Post article barcode to track.")
+    if order.india_post_booking_status != "Booked":
+        raise IndiaPostFulfillmentError(
+            "India Post has not confirmed this article booking. Reconcile the barcode in "
+            "the India Post portal before refreshing tracking."
+        )
     response = IndiaPostDirectAPI.tracking([order.india_post_barcode])
     records = response.get("data") if isinstance(response, dict) else None
     if not isinstance(records, list):
