@@ -78,8 +78,20 @@ class IndiaPostDirectAPI:
                 token = IndiaPostTariffClient._access_token()
                 continue
             if not response.ok:
+                operation = "booking" if path.startswith("/process-articles/") else "request"
+                logger.warning(
+                    "India Post %s API returned HTTP %s",
+                    operation,
+                    response.status_code,
+                )
+                message = (
+                    "India Post denied booking API access (HTTP 403). Ask CEPT to verify "
+                    "booking API activation for this customer ID and the server IP whitelist."
+                    if response.status_code == 403 and operation == "booking"
+                    else f"India Post rejected the request (HTTP {response.status_code})."
+                )
                 raise IndiaPostFulfillmentError(
-                    f"India Post rejected the request (HTTP {response.status_code}).",
+                    message,
                     status_code=response.status_code,
                     outcome_unknown=(method.upper() == "POST" and response.status_code >= 500),
                 )

@@ -2,10 +2,30 @@ from unittest.mock import patch
 
 from django.test import SimpleTestCase
 
-from .india_post_fulfillment import IndiaPostDirectAPI
+from .india_post_fulfillment import IndiaPostDirectAPI, IndiaPostFulfillmentError
 
 
 class IndiaPostDirectAPITests(SimpleTestCase):
+    @patch("myapp.india_post_fulfillment.requests.request")
+    @patch("myapp.india_post_fulfillment.IndiaPostTariffClient._access_token", return_value="test-token")
+    def test_booking_403_identifies_access_check_without_retrying(self, access_token, request):
+        request.return_value.status_code = 403
+        request.return_value.ok = False
+
+        with self.assertRaises(IndiaPostFulfillmentError) as caught:
+            IndiaPostDirectAPI._request_json(
+                "/process-articles/1234567890",
+                method="POST",
+                payload={"articles": []},
+                api_versioned=False,
+            )
+
+        self.assertEqual(caught.exception.status_code, 403)
+        self.assertFalse(caught.exception.outcome_unknown)
+        self.assertIn("server IP whitelist", str(caught.exception))
+        self.assertEqual(request.call_count, 1)
+        self.assertIn("/beextcustomer/process-articles/1234567890", request.call_args.args[1])
+
     @patch.object(IndiaPostDirectAPI, "_request_json")
     def test_search_post_offices_unwraps_production_data_envelope(self, request_json):
         request_json.return_value = {
