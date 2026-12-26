@@ -4,6 +4,7 @@ import re
 from decimal import Decimal, InvalidOperation
 
 from django.conf import settings
+from django.core.cache import cache
 from django.db.models import Q
 from rest_framework import serializers, status
 from rest_framework.permissions import IsAuthenticated
@@ -262,7 +263,14 @@ class IndiaPostConnectionTestView(APIView):
 
     def post(self, request):
         try:
-            IndiaPostTariffClient._access_token()
+            # Verify the configured password with a fresh login. A cached access
+            # token may still work after the customer changes their password.
+            bundle = IndiaPostTariffClient._login()
+            cache.set(
+                IndiaPostTariffClient._token_cache_key(),
+                {key: value for key, value in bundle.items() if key != "cache_seconds"},
+                timeout=bundle["cache_seconds"],
+            )
         except Exception:
             return Response({"success": False, "message": "India Post login failed. Check the server-side Customer Self-Service credentials."}, status=status.HTTP_502_BAD_GATEWAY)
         return Response({"success": True, "message": "India Post login succeeded. No shipment was booked."})
