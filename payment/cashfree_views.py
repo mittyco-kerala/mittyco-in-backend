@@ -35,7 +35,7 @@ from myapp.utils import (
     get_applicable_offer,
 )
 from myapp.shipping import calculate_cart_shipping
-from myapp.shipping_integration_config import get_shipping_setting
+from myapp.shipping_integration_config import get_fulfillment_provider
 from myapp.welcome_bonus import (
     calculate_welcome_bonus_price,
     get_eligible_welcome_bonus_assignment,
@@ -194,6 +194,7 @@ def _snapshot_from_cart(user, address=None):
         "shipping_charge": str(_money(totals["shipping"])),
         "total": str(_money(totals["total"])),
         "shipping_quote": shipping_quote or {},
+        "fulfillment_provider": (shipping_quote or {}).get("fulfillment_provider") or get_fulfillment_provider(),
     }
 
 
@@ -480,9 +481,9 @@ def fulfill_checkout(checkout, *, checkout_model, payment_method):
         payment_method=payment_method,
         status="Processing",
         fulfillment_provider=(
-            "india_post"
-            if get_shipping_setting("SHIPPING_FULFILLMENT_PROVIDER", "prodinent") == "india_post"
-            else "prodinent"
+            snapshot.get("fulfillment_provider")
+            if snapshot.get("fulfillment_provider") in {"prodinent", "india_post", "delhivery"}
+            else get_fulfillment_provider()
         ),
         shipping_quote=snapshot.get("shipping_quote") or {},
     )

@@ -77,6 +77,7 @@ from .india_post_fulfillment import (
     refresh_local_order_india_post_tracking,
 )
 from .india_post_barcode import barcode_serial_candidates
+from .delhivery import DelhiveryError, book_order as book_delhivery_order, get_label_url as get_delhivery_label_url, refresh_tracking as refresh_delhivery_tracking
 
 
 class SuperAdminPagination(PageNumberPagination):
@@ -1183,9 +1184,45 @@ class AdminOrderViewSet(AdminModelViewSet):
                     "india_post_tracking_events",
                     "india_post_tracking_last_synced_at",
                     "india_post_last_error",
+                    "delhivery_waybill",
+                    "delhivery_booking_status",
+                    "delhivery_tracking_status",
+                    "delhivery_tracking_events",
+                    "delhivery_last_error",
+                    "delhivery_booked_at",
+                    "delhivery_tracking_last_synced_at",
                 )
 
         return OrderAdminSerializer
+
+    @action(detail=True, methods=("post",), url_path="delhivery-book")
+    def delhivery_book(self, request, pk=None):
+        order = self.get_object()
+        try:
+            book_delhivery_order(order.id)
+        except DelhiveryError as error:
+            return Response({"message": str(error)}, status=status.HTTP_409_CONFLICT)
+        order.refresh_from_db()
+        return Response(self.get_serializer(order).data)
+
+    @action(detail=True, methods=("post",), url_path="delhivery-track")
+    def delhivery_track(self, request, pk=None):
+        order = self.get_object()
+        try:
+            refresh_delhivery_tracking(order.id)
+        except DelhiveryError as error:
+            return Response({"message": str(error)}, status=status.HTTP_502_BAD_GATEWAY)
+        order.refresh_from_db()
+        return Response(self.get_serializer(order).data)
+
+    @action(detail=True, methods=("get",), url_path="delhivery-label")
+    def delhivery_label(self, request, pk=None):
+        order = self.get_object()
+        try:
+            label_url = get_delhivery_label_url(order.id)
+        except DelhiveryError as error:
+            return Response({"message": str(error)}, status=status.HTTP_502_BAD_GATEWAY)
+        return Response({"url": label_url})
 
     @action(detail=True, methods=("post",), url_path="prodinent-sync")
     def prodinent_sync(self, request, pk=None):

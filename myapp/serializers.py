@@ -1179,6 +1179,13 @@ class OrderSerializer(
             "india_post_tracking_last_synced_at",
 
             "india_post_last_error",
+            "delhivery_waybill",
+            "delhivery_booking_status",
+            "delhivery_tracking_status",
+            "delhivery_tracking_events",
+            "delhivery_last_error",
+            "delhivery_booked_at",
+            "delhivery_tracking_last_synced_at",
 
         ]
 
@@ -1218,6 +1225,13 @@ class OrderSerializer(
             "india_post_tracking_last_synced_at",
 
             "india_post_last_error",
+            "delhivery_waybill",
+            "delhivery_booking_status",
+            "delhivery_tracking_status",
+            "delhivery_tracking_events",
+            "delhivery_last_error",
+            "delhivery_booked_at",
+            "delhivery_tracking_last_synced_at",
         )
 class AdminOrderSerializer(
     serializers.ModelSerializer
@@ -1922,6 +1936,20 @@ class MyOrderSerializer(
     def get_shipment(self, obj):
         if obj.status == "Cancelled":
             return None
+
+        if obj.fulfillment_provider == "delhivery":
+            booked = obj.delhivery_booking_status == "Booked" and bool(obj.delhivery_waybill)
+            events = obj.delhivery_tracking_events if isinstance(obj.delhivery_tracking_events, list) else []
+            latest = events[0] if events and isinstance(events[0], dict) else None
+            return {
+                "provider": "Delhivery",
+                "booking_confirmed": booked,
+                "tracking_number": obj.delhivery_waybill if booked else None,
+                "tracking_status": (obj.delhivery_tracking_status or None) if booked else None,
+                "tracking_updated_at": obj.delhivery_tracking_last_synced_at if booked else None,
+                "latest_event": latest if booked else None,
+                "tracking_url": None,
+            }
 
         if obj.fulfillment_provider == "india_post":
             booked = obj.india_post_booking_status == "Booked"

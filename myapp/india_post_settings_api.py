@@ -17,6 +17,7 @@ from .models import IndiaPostBarcodeSeries
 from .permissions import IsSuperAdmin
 from .shipping_integration_config import (
     get_effective_shipping_config,
+    get_fulfillment_provider,
     save_shipping_config,
 )
 
@@ -231,7 +232,11 @@ class IndiaPostSettingsView(APIView):
             "settings": config,
             "readiness": _readiness(config),
             "provider_status": {
-                "new_orders": "India Post direct" if config["fulfillment_provider"] == "india_post" else "Prodinent",
+                "new_orders": {
+                    "india_post": "India Post direct",
+                    "delhivery": "Delhivery",
+                    "prodinent": "Prodinent",
+                }.get(get_fulfillment_provider(), "Prodinent"),
                 "prodinent_historical_orders_retained": True,
                 "india_post_api_credentials_configured": bool(
                     getattr(settings, "INDIA_POST_API_USERNAME", "")

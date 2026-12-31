@@ -816,6 +816,16 @@ def sync_order_to_shipping_provider(order_id):
     """Dispatch paid-order fulfilment to the provider selected in settings."""
 
     order = Order.objects.get(pk=order_id)
+    if order.fulfillment_provider == "delhivery":
+        if not (settings.DELHIVERY_LIVE_BOOKING_ENABLED and settings.DELHIVERY_AUTO_BOOKING_ENABLED):
+            return None
+        from .delhivery import DelhiveryError, book_order
+
+        try:
+            return book_order(order_id)
+        except DelhiveryError:
+            logger.warning("Automatic Delhivery booking needs review for order %s", order_id)
+            return None
     provider = get_shipping_setting("SHIPPING_FULFILLMENT_PROVIDER", "prodinent")
     if provider == "india_post" and order.fulfillment_provider == "india_post":
         if get_shipping_setting("INDIA_POST_AUTO_BOOKING_ENABLED", False):

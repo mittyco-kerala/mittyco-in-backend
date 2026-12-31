@@ -411,6 +411,17 @@ PRODINENT_AUTO_BOOK_SHIPMENT = os.getenv(
 ).strip().lower() in {"1", "true", "yes", "on"}
 PRODINENT_WEBHOOK_SECRET = os.getenv("PRODINENT_WEBHOOK_SECRET", "").strip()
 
+# Delhivery B2C. Keep the live token in the backend environment only.
+DELHIVERY_API_TOKEN = os.getenv("DELHIVERY_API_TOKEN", "").strip()
+DELHIVERY_PICKUP_LOCATION = os.getenv("DELHIVERY_PICKUP_LOCATION", "").strip()
+DELHIVERY_ORIGIN_PINCODE = os.getenv("DELHIVERY_ORIGIN_PINCODE", "").strip()
+DELHIVERY_BASE_URL = os.getenv("DELHIVERY_BASE_URL", "https://track.delhivery.com").strip().rstrip("/")
+DELHIVERY_ENABLED = os.getenv("DELHIVERY_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
+DELHIVERY_LIVE_BOOKING_ENABLED = os.getenv("DELHIVERY_LIVE_BOOKING_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
+DELHIVERY_AUTO_BOOKING_ENABLED = os.getenv("DELHIVERY_AUTO_BOOKING_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
+DELHIVERY_TIMEOUT = float(os.getenv("DELHIVERY_TIMEOUT", "10"))
+DELHIVERY_SHIPPING_MODE = os.getenv("DELHIVERY_SHIPPING_MODE", "S").strip().upper()
+
 # India Post retail parcel shipping.  The rate table is implemented from the
 # published tariff; the optional pincode endpoint is used only for state
 # detection and requires the server IP to be whitelisted by India Post.

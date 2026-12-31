@@ -880,6 +880,7 @@ class Order(models.Model):
     FULFILLMENT_PROVIDER_CHOICES = (
         ("prodinent", "Prodinent"),
         ("india_post", "India Post API"),
+        ("delhivery", "Delhivery"),
     )
 
     user = models.ForeignKey(
@@ -965,6 +966,14 @@ class Order(models.Model):
     india_post_tracking_events = models.JSONField(default=list, blank=True)
     india_post_tracking_last_synced_at = models.DateTimeField(blank=True, null=True)
     india_post_last_error = models.TextField(blank=True)
+
+    delhivery_waybill = models.CharField(max_length=32, blank=True, null=True, unique=True)
+    delhivery_booking_status = models.CharField(max_length=32, blank=True)
+    delhivery_tracking_status = models.CharField(max_length=100, blank=True)
+    delhivery_tracking_events = models.JSONField(default=list, blank=True)
+    delhivery_last_error = models.TextField(blank=True)
+    delhivery_booked_at = models.DateTimeField(blank=True, null=True)
+    delhivery_tracking_last_synced_at = models.DateTimeField(blank=True, null=True)
 
     # Prodinent shipment state is kept separately from the storefront order
     # state so a provider retry or booking failure cannot corrupt payment state.

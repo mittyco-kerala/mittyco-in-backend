@@ -62,6 +62,7 @@ def india_post_shipping_quote(request):
             "base_amount": quote.get("base_amount", ""),
             "tax_amount": quote.get("tax_amount", ""),
             "currency": "INR",
+            "fulfillment_provider": snapshot.get("fulfillment_provider", "prodinent"),
         },
         status=status.HTTP_200_OK,
     )

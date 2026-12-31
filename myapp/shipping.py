@@ -17,7 +17,7 @@ from urllib.request import Request, urlopen
 
 from django.conf import settings
 
-from .shipping_integration_config import get_shipping_setting
+from .shipping_integration_config import get_fulfillment_provider, get_shipping_setting
 
 
 logger = logging.getLogger(__name__)
@@ -368,9 +368,13 @@ def _fallback_pincode_state(pincode):
 
 
 def calculate_cart_shipping(cart_items, address):
-    origin_pincode = str(get_shipping_setting("INDIA_POST_ORIGIN_PINCODE", "") or "").strip()
+    provider = get_fulfillment_provider()
+    origin_pincode = str(
+        (getattr(settings, "DELHIVERY_ORIGIN_PINCODE", "") if provider == "delhivery" else "")
+        or get_shipping_setting("INDIA_POST_ORIGIN_PINCODE", "") or ""
+    ).strip()
     if not origin_pincode:
-        raise IndiaPostShippingError("INDIA_POST_ORIGIN_PINCODE is not configured on the server.")
+        raise IndiaPostShippingError("The shipping origin PIN is not configured on the server.")
     destination_pincode = str(getattr(address, "postal_code", "") or "").strip()
     weight = calculate_cart_weight_grams(cart_items)
     free_delivery_radius_km = _configured_free_delivery_radius_km()
@@ -400,6 +404,27 @@ def calculate_cart_shipping(cart_items, address):
             # field is malformed; fall back to the India Post quote safely.
             logger.warning("Free-delivery location ignored: %s", error)
 
+    if provider == "delhivery":
+        from .delhivery import DelhiveryError, shipping_quote, validate_recipient
+
+        try:
+            if not settings.DELHIVERY_LIVE_BOOKING_ENABLED:
+                raise DelhiveryError("Delhivery booking is not enabled on the server.")
+            validate_recipient(address)
+            quote = dict(shipping_quote(
+                origin_pin=origin_pincode,
+                destination_pin=destination_pincode,
+                weight_grams=calculate_packed_cart_weight_grams(cart_items),
+            ))
+        except DelhiveryError as error:
+            raise IndiaPostShippingError(str(error)) from error
+        if distance_km is not None and distance_km <= free_delivery_radius_km:
+            quote["amount"] = "0.00"
+            quote["free_delivery"] = True
+            quote["distance_km"] = f"{distance_km:.2f}"
+            quote["free_delivery_radius_km"] = f"{free_delivery_radius_km:.2f}"
+        return quote
+
     if distance_km is not None and distance_km <= free_delivery_radius_km:
         quote = {
             "amount": "0.00",
@@ -427,7 +452,6 @@ def calculate_cart_shipping(cart_items, address):
         )
         return quote
 
-    provider = get_shipping_setting("SHIPPING_FULFILLMENT_PROVIDER", "prodinent")
     direct_tariff_enabled = bool(get_shipping_setting("INDIA_POST_DIRECT_TARIFF_ENABLED", False))
     if provider == "india_post" and not direct_tariff_enabled:
         raise IndiaPostShippingError(

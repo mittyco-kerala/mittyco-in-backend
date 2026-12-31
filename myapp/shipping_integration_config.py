@@ -79,6 +79,17 @@ def get_effective_shipping_config():
     return {name: get_shipping_setting(name) for name in DASHBOARD_SETTING_KEYS}
 
 
+def get_fulfillment_provider():
+    """A deliberate server ENV switch activates Delhivery over dashboard history."""
+    provider = get_shipping_setting("SHIPPING_FULFILLMENT_PROVIDER", "prodinent")
+    if (
+        getattr(settings, "DELHIVERY_ENABLED", False)
+        and getattr(settings, "SHIPPING_FULFILLMENT_PROVIDER", "") == "delhivery"
+    ):
+        return "delhivery"
+    return "prodinent" if provider == "delhivery" else provider
+
+
 def save_shipping_config(values, *, updated_by=None):
     from .models import ShippingIntegrationConfig
 
