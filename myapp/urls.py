@@ -49,6 +49,7 @@ urlpatterns = [
     path("search-products/", views.search_products),
     path("place-order/", views.place_order),
     path("my-orders/",views.my_orders),
+    path("my-orders/<int:id>/refresh-tracking/", views.refresh_my_order_tracking),
     path("cancel-order/<int:id>/",views.cancel_order),
     path( "order-details/<int:id>/",views.order_details),
     path(

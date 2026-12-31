@@ -1940,14 +1940,20 @@ class MyOrderSerializer(
         if obj.fulfillment_provider == "delhivery":
             booked = obj.delhivery_booking_status == "Booked" and bool(obj.delhivery_waybill)
             events = obj.delhivery_tracking_events if isinstance(obj.delhivery_tracking_events, list) else []
-            latest = events[0] if events and isinstance(events[0], dict) else None
+            public_events = [{
+                "event": str(event.get("event") or "")[:120],
+                "date": str(event.get("date") or "")[:40],
+                "office": str(event.get("office") or "")[:100],
+            } for event in events[:5] if isinstance(event, dict)]
             return {
                 "provider": "Delhivery",
                 "booking_confirmed": booked,
                 "tracking_number": obj.delhivery_waybill if booked else None,
                 "tracking_status": (obj.delhivery_tracking_status or None) if booked else None,
                 "tracking_updated_at": obj.delhivery_tracking_last_synced_at if booked else None,
-                "latest_event": latest if booked else None,
+                "latest_event": public_events[0] if booked and public_events else None,
+                "tracking_events": public_events if booked else [],
+                "shipping_charge": str(obj.shipping_charge),
                 "tracking_url": None,
             }
 

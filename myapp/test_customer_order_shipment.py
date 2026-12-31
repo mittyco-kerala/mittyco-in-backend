@@ -1,4 +1,6 @@
 from django.test import override_settings
+from django.utils import timezone
+from unittest.mock import patch
 from rest_framework.test import APITestCase
 
 from myapp.models import Order, User
@@ -69,3 +71,41 @@ class CustomerOrderShipmentTests(APITestCase):
 
         self.assertTrue(shipment["booking_confirmed"])
         self.assertIsNone(shipment["tracking_status"])
+
+    @patch("myapp.delhivery.refresh_tracking")
+    def test_customer_refreshes_only_their_delhivery_tracking(self, refresh):
+        order = Order.objects.create(
+            user=self.customer,
+            status="Processing",
+            fulfillment_provider="delhivery",
+            delhivery_booking_status="Booked",
+            delhivery_waybill="123456789012",
+        )
+        refresh.side_effect = lambda order_id: Order.objects.filter(pk=order_id).update(
+            status="Shipped",
+            delhivery_tracking_status="In Transit",
+            delhivery_tracking_last_synced_at=timezone.now(),
+            delhivery_tracking_events=[{
+                "event": "Package dispatched",
+                "office": "Kannur",
+                "date": "2026-12-21 11:00:00",
+                "private_note": "Must not be exposed",
+            }],
+        )
+
+        response = self.client.post(f"/my-orders/{order.id}/refresh-tracking/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["status"], "Shipped")
+        self.assertEqual(response.data["shipment"]["tracking_number"], "123456789012")
+        self.assertEqual(response.data["shipment"]["tracking_events"][0]["event"], "Package dispatched")
+        self.assertNotIn("private_note", response.data["shipment"]["tracking_events"][0])
+        refresh.assert_called_once_with(order.id)
+
+        cached = self.client.post(f"/my-orders/{order.id}/refresh-tracking/")
+        self.assertEqual(cached.status_code, 200)
+        refresh.assert_called_once_with(order.id)
+
+        self.client.force_authenticate(user=self.other)
+        denied = self.client.post(f"/my-orders/{order.id}/refresh-tracking/")
+        self.assertEqual(denied.status_code, 403)
+        refresh.assert_called_once_with(order.id)

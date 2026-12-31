@@ -262,6 +262,7 @@ def refresh_tracking(order_id):
                 "date": str(detail.get("ScanDateTime") or "")[:40],
                 "office": str(detail.get("ScannedLocation") or "")[:100],
             })
+    events.sort(key=lambda event: event["date"], reverse=True)
     updates = {
         "delhivery_tracking_status": tracking_status,
         "delhivery_tracking_events": events[:100],

@@ -2,6 +2,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 from django.core.mail import send_mail
+from django.core.cache import cache
 from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.db.models import (
@@ -2621,6 +2622,34 @@ def my_orders(request):
     return Response(
         serializer.data
     )
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def refresh_my_order_tracking(request, id):
+    """Let a customer refresh tracking for their own booked Delhivery order."""
+    order, error = _owned_object_or_error(Order, id, request.user, label="Order")
+    if error:
+        return error
+    if order.fulfillment_provider != "delhivery" or not order.delhivery_waybill or order.status == "Cancelled":
+        return Response({"message": "Delhivery tracking is not available for this order yet."}, status=status.HTTP_400_BAD_REQUEST)
+
+    if (order.delhivery_tracking_last_synced_at and
+            timezone.now() - order.delhivery_tracking_last_synced_at < timedelta(minutes=2)):
+        return Response(MyOrderSerializer(order).data)
+
+    throttle_key = f"delhivery:customer-tracking:{order.id}"
+    if not cache.add(throttle_key, True, timeout=60):
+        return Response({"message": "Please wait a minute before checking tracking again."}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+
+    from .delhivery import DelhiveryError, refresh_tracking
+
+    try:
+        refresh_tracking(order.id)
+    except DelhiveryError:
+        return Response({"message": "Tracking is temporarily unavailable. Please try again later."}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+    order.refresh_from_db()
+    return Response(MyOrderSerializer(order).data)
 
 
 @api_view(["PATCH"])
